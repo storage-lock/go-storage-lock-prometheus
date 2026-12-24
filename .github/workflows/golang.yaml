@@ -10,24 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: go-storage-lock-prometheus
 
-      # 依赖全部来自已发布版本（go-events v0.0.5 / go-storage-events v0.0.6），
-      # 不再需要 checkout 兄弟仓库做本地 replace。
+      # 依赖全部来自已发布版本。checkout 不再指定 path，go.mod 就在仓库根目录，
+      # setup-go 的 go-version-file 才能找到它（此前指定 path 导致 CI 直接失败）。
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
       - name: Build
-        working-directory: go-storage-lock-prometheus
         run: go build ./...
 
       - name: Vet
-        working-directory: go-storage-lock-prometheus
         run: go vet ./...
 
       - name: Test
-        working-directory: go-storage-lock-prometheus
         run: go test -race ./...
