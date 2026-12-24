@@ -3,6 +3,7 @@ package servermetrics
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,4 +131,53 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestGRPCMethodResultsAndDuration(t *testing.T) {
+	reg := New("test_grpc")
+	reg.IncMethodResult("Acquire", "ok")
+	reg.IncMethodResult("Acquire", "busy")
+	reg.IncMethodResult("Acquire", "rate_limited")
+	// 未知方法与未知结果必须被归一化，不能变成新的 label 值。
+	reg.IncMethodResult("WeirdMethod-12345", "some-random-text")
+	reg.ObserveGRPC("Acquire", 0, 5*time.Millisecond)
+	reg.ObserveGRPC("Acquire", 8, 50*time.Millisecond)
+
+	if got := testutil.ToFloat64(reg.methodCalls.WithLabelValues("Acquire", "ok")); got != 1 {
+		t.Fatalf("rpc_calls_total{Acquire,ok} = %v, want 1", got)
+	}
+	if got := testutil.ToFloat64(reg.methodCalls.WithLabelValues("Acquire", "busy")); got != 1 {
+		t.Fatalf("busy = %v", got)
+	}
+	if got := testutil.ToFloat64(reg.methodCalls.WithLabelValues("Acquire", "rate_limited")); got != 1 {
+		t.Fatalf("rate_limited = %v", got)
+	}
+	if got := testutil.ToFloat64(reg.methodCalls.WithLabelValues("other", "error")); got != 1 {
+		t.Fatalf("unknown method must collapse into other/error, got %v", got)
+	}
+	if n := testutil.CollectAndCount(reg.rpcDuration); n == 0 {
+		t.Fatal("rpc duration histogram has no series")
+	}
+
+	// 指标能被 /metrics 导出，且方法名是固定枚举。
+	body := renderMetrics(t, reg)
+	for _, want := range []string{
+		`rpc_calls_total{method="Acquire",result="rate_limited"} 1`,
+		`rpc_duration_seconds_count{code="error",method="Acquire"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics body missing %q", want)
+		}
+	}
+}
+
+// renderMetrics 抓一次 /metrics 文本。
+func renderMetrics(t *testing.T, reg *Registry) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	reg.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics status = %d", rec.Code)
+	}
+	return rec.Body.String()
 }

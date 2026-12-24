@@ -36,6 +36,11 @@ type Registry struct {
 	sweepDone prometheus.Counter
 	sweepFail prometheus.Counter
 
+	// gRPC 用同一套命名：method 是固定枚举（Acquire/Renew/Release/...），
+	// code 是 gRPC status 码类（ok/error），不把状态码值或描述文字放进 label。
+	methodCalls *prometheus.CounterVec
+	rpcDuration *prometheus.HistogramVec
+
 	mu     sync.Mutex
 	routes []routeRule
 }
@@ -113,8 +118,22 @@ func New(namespace string) *Registry {
 		Help:      "清理任务执行失败的次数。持续非零说明存储不可用或配置有问题。",
 	})
 
+	r.methodCalls = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "rpc_calls_total",
+		Help:      "gRPC 方法调用数，按方法名与结果（ok/busy/not_found/rate_limited/error）分组。",
+	}, []string{"method", "result"})
+
+	r.rpcDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: namespace,
+		Name:      "rpc_duration_seconds",
+		Help:      "gRPC 方法耗时分布，从 1ms 到 10s。",
+		Buckets:   []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+	}, []string{"method", "code"})
+
 	r.reg.MustRegister(r.requests, r.duration, r.inFlight, r.rateLimit,
-		r.authFail, r.panics, r.buildInfo, r.sweepRun, r.sweepDone, r.sweepFail)
+		r.authFail, r.panics, r.buildInfo, r.sweepRun, r.sweepDone, r.sweepFail,
+		r.methodCalls, r.rpcDuration)
 	return r
 }
 
@@ -206,6 +225,49 @@ func (r *Registry) ObserveSweepError(trigger string) {
 	}
 	r.sweepRun.WithLabelValues(trigger).Inc()
 	r.sweepFail.Inc()
+}
+
+// IncMethodResult 记录一次非 HTTP 方法调用（gRPC）的结果。
+func (r *Registry) IncMethodResult(method, result string) {
+	if r == nil {
+		return
+	}
+	r.methodCalls.WithLabelValues(methodName(method), callResult(result)).Inc()
+}
+
+// ObserveGRPC 记录一次 gRPC 调用的耗时。code 是 gRPC 状态码，
+// 归一化成 ok / error 两类——具体码值基数虽小但没有分析价值，
+// 真正的信号在 rpc_calls_total 的 result label 里。
+func (r *Registry) ObserveGRPC(method string, code int, dur time.Duration) {
+	if r == nil {
+		return
+	}
+	class := "error"
+	if code == 0 {
+		class = "ok"
+	}
+	r.rpcDuration.WithLabelValues(methodName(method), class).Observe(dur.Seconds())
+}
+
+// methodName 把方法名归一化成固定枚举。
+func methodName(m string) string {
+	switch m {
+	case "Acquire", "Renew", "Release", "Inspect", "List", "Sweep":
+		return m
+	default:
+		// 自由文本的方法名不能进 label：扫描或拼错会直接增长基数。
+		return "other"
+	}
+}
+
+// callResult 把调用结果归一化成固定枚举。
+func callResult(res string) string {
+	switch res {
+	case "ok", "busy", "not_found", "rate_limited", "error":
+		return res
+	default:
+		return "error"
+	}
 }
 
 // RouteLabel 把具体路径归一化成固定的 route 名。

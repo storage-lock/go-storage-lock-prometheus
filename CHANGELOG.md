@@ -12,7 +12,8 @@
   `http_request_duration_seconds` 直方图 / `rate_limited_total` /
   `auth_failures_total` / `panics_total` / 清理触发与结果），
   附带低基数路由归一化（`/locks/{id}`）与 HTTP 中间件（含 panic 兜底、
-  429/401 也计入指标）。
+  429/401 也计入指标）；以及 gRPC 服务端的 `rpc_calls_total{method,result}`
+  与 `rpc_duration_seconds{method,code}`（方法与结果均归一化为固定枚举）。
 
 ### 构建
 
