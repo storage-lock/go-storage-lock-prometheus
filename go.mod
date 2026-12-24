@@ -1,6 +1,6 @@
 module github.com/storage-lock/go-storage-lock-prometheus
 
-go 1.25.0
+go 1.23.0
 
 require (
 	github.com/prometheus/client_golang v1.16.0
@@ -23,6 +23,6 @@ require (
 	github.com/prometheus/common v0.42.0 // indirect
 	github.com/prometheus/procfs v0.10.1 // indirect
 	github.com/storage-lock/go-utils v0.0.2 // indirect
-	golang.org/x/sys v0.44.0 // indirect
+	golang.org/x/sys v0.35.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
 )

@@ -13,18 +13,12 @@ jobs:
         with:
           path: go-storage-lock-prometheus
 
-      # 兄弟仓库 go-events 未发布本仓库依赖的新 API，用本地 replace 指向平级目录
-      - name: Checkout go-events
-        uses: actions/checkout@v4
-        with:
-          repository: storage-lock/go-events
-          path: go-events
-          ref: main
-
+      # 依赖全部来自已发布版本（go-events v0.0.5 / go-storage-events v0.0.6），
+      # 不再需要 checkout 兄弟仓库做本地 replace。
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version-file: go.mod
 
       - name: Build
         working-directory: go-storage-lock-prometheus
